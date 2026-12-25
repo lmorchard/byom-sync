@@ -252,16 +252,14 @@ errcheck findings CI caught).
   sampling in #50 missed it entirely (that number counted acceptance, never
   identity). The full-hub run afterwards put the real rate at 34%.
 
-  **A cached result predates any later matching fix.** `purchase_cache` stores
-  the resolved URL, so a hit short-circuits the source entirely — gate, identity
-  check and all. After the artist-identity fix landed, a full Bandcamp run still
-  re-applied three impostor links, because those albums had been cached by a
-  test run made *before* the fix existed. Clear a tier's cache
-  (`resolve cache clear --source <tier>`, or `--reresolve`) after any change to
-  how that tier matches, or the change silently will not apply to anything
-  already cached. Note `ClearPurchaseSource` wipes the tier's whole key space,
-  misses included, so the next run re-queries everything it previously skipped
-  (byom-sync#64).
+  **Cache rows carry the matching rules that wrote them.** Each
+  `purchase_cache` row is stamped with `CurrentPurchaseMatcherVersion`. Bump
+  that constant whenever a tier's acceptance rules change: older rows are
+  ignored and re-resolved automatically, so a stale match cannot outlive the
+  fix. Opening an older database adds the column and stamps existing rows with
+  the current version, which avoids a full re-query on upgrade. A deliberate
+  `--reresolve` still clears the tier's whole key space, misses included, so
+  only use it for a key-space change rather than a matching-rule change.
 
   iTunes results are accepted only when
   the album carries a real price — iTunes Store downloads are DRM-free, but a

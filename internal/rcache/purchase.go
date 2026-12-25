@@ -6,31 +6,41 @@ import (
 	"time"
 )
 
+// CurrentPurchaseMatcherVersion is the acceptance-rule generation stamped on
+// purchase rows. Bump it whenever a tier's matching or identity rules change:
+// rows from an older generation are ignored, so a cached bad match cannot
+// outlive the rule that admitted it. Existing rows are kept and restamped by
+// the migration, avoiding a full re-query on upgrade.
+const CurrentPurchaseMatcherVersion = 1
+
 const purchaseSchema = `
 CREATE TABLE IF NOT EXISTS purchase_cache (
-  key        TEXT PRIMARY KEY,
-  url        TEXT NOT NULL,
-  source     TEXT,
-  score      REAL,
-  checked_at TEXT NOT NULL
+  key             TEXT PRIMARY KEY,
+  url             TEXT NOT NULL,
+  source          TEXT,
+  score           REAL,
+  checked_at      TEXT NOT NULL,
+  matcher_version INTEGER NOT NULL DEFAULT %d
 );`
 
 // PurchaseEntry is one purchase-cache row. URL == "" means a known miss for that
 // (source, album) pair — misses expire via CheckedAt so an album that later goes
 // on sale is retried. Score is the match confidence that admitted the URL, kept
-// for debugging a bad threshold after the fact.
+// for debugging a bad threshold after the fact. MatcherVersion records the
+// acceptance-rule generation that wrote the row.
 type PurchaseEntry struct {
-	URL       string
-	Source    string
-	Score     float64
-	CheckedAt time.Time
+	URL            string
+	Source         string
+	Score          float64
+	CheckedAt      time.Time
+	MatcherVersion int
 }
 
 // GetPurchase returns the entry for key. ok is false when there is no row (or on
 // a read error — a miss degrades gracefully to a live lookup).
 func (d *DB) GetPurchase(key string) (PurchaseEntry, bool) {
 	row := d.db.QueryRow(
-		`SELECT url, source, score, checked_at FROM purchase_cache WHERE key = ?`, key,
+		`SELECT url, source, score, checked_at, matcher_version FROM purchase_cache WHERE key = ?`, key,
 	)
 	var (
 		e       PurchaseEntry
@@ -38,7 +48,7 @@ func (d *DB) GetPurchase(key string) (PurchaseEntry, bool) {
 		score   sql.NullFloat64
 		checked sql.NullString
 	)
-	if err := row.Scan(&e.URL, &source, &score, &checked); err != nil {
+	if err := row.Scan(&e.URL, &source, &score, &checked, &e.MatcherVersion); err != nil {
 		return PurchaseEntry{}, false
 	}
 	e.Source = source.String
@@ -55,13 +65,17 @@ func (d *DB) PutPurchase(key string, e PurchaseEntry) error {
 	if e.Source != "" {
 		source = sql.NullString{String: e.Source, Valid: true}
 	}
+	version := e.MatcherVersion
+	if version <= 0 {
+		version = CurrentPurchaseMatcherVersion
+	}
 	_, err := d.db.Exec(
-		`INSERT INTO purchase_cache (key, url, source, score, checked_at)
-		 VALUES (?, ?, ?, ?, ?)
+		`INSERT INTO purchase_cache (key, url, source, score, checked_at, matcher_version)
+		 VALUES (?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(key) DO UPDATE SET
 		   url=excluded.url, source=excluded.source, score=excluded.score,
-		   checked_at=excluded.checked_at`,
-		key, e.URL, source, e.Score, e.CheckedAt.UTC().Format(time.RFC3339),
+		   checked_at=excluded.checked_at, matcher_version=excluded.matcher_version`,
+		key, e.URL, source, e.Score, e.CheckedAt.UTC().Format(time.RFC3339), version,
 	)
 	return err
 }

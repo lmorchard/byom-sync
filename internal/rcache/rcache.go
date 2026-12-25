@@ -9,6 +9,7 @@ package rcache
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
@@ -65,11 +66,47 @@ func Open(path string) (*DB, error) {
 		_ = db.Close()
 		return nil, err
 	}
-	if _, err := db.Exec(purchaseSchema); err != nil {
+	if _, err := db.Exec(fmt.Sprintf(purchaseSchema, CurrentPurchaseMatcherVersion)); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if err := ensurePurchaseMatcherVersion(db); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
 	return &DB{db: db}, nil
+}
+
+// ensurePurchaseMatcherVersion adds the matcher_version column to a database
+// created before it existed. Existing rows receive the current version, so the
+// upgrade does not force a full re-query; only a later version bump invalidates
+// them.
+func ensurePurchaseMatcherVersion(db *sql.DB) error {
+	rows, err := db.Query(`PRAGMA table_info(purchase_cache)`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var (
+			cid, notnull, pk int
+			name, ctype      string
+			dflt             sql.NullString
+		)
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			return err
+		}
+		if name == "matcher_version" {
+			return nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	_, err = db.Exec(fmt.Sprintf(
+		`ALTER TABLE purchase_cache ADD COLUMN matcher_version INTEGER NOT NULL DEFAULT %d`,
+		CurrentPurchaseMatcherVersion))
+	return err
 }
 
 // Close closes the underlying database.
