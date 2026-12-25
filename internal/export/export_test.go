@@ -690,3 +690,24 @@ func TestJSPFOmitsEmptyPurchaseURL(t *testing.T) {
 		t.Error("empty purchase_url should be omitted entirely")
 	}
 }
+
+func TestJSPFExport_EscapesArtPath(t *testing.T) {
+	p := samplePlaylist()
+	p.ImageFile = "art/ab/c d#1.jpg"
+	out := filepath.Join(t.TempDir(), "p.jspf.json")
+	if err := (JSPFExporter{}).Export(p, out, map[string]string{"art_base": "https://site.example"}); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+	raw, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("json: %v", err)
+	}
+	want := "https://site.example/art/ab/c%20d%231.jpg"
+	if got := doc["playlist"].(map[string]any)["image"]; got != want {
+		t.Errorf("playlist image = %v, want %s", got, want)
+	}
+}
