@@ -153,7 +153,7 @@ func (r *Renderer) renderLanding(outDir string, root *Node) error {
 
 func (r *Renderer) renderChildren(outDir string, node *Node, crumbs []Crumb) error {
 	for _, c := range node.Children {
-		trail := append(append([]Crumb{}, crumbs...), Crumb{Label: c.Title, Href: "/" + c.Path + "/"})
+		trail := append(append([]Crumb{}, crumbs...), Crumb{Label: c.Title, Href: nodeHref(c.Path)})
 		if c.IsDir {
 			if err := r.renderFolder(outDir, c, withCurrentLast(trail)); err != nil {
 				return err
@@ -214,7 +214,7 @@ func (r *Renderer) renderPlaylist(outDir string, node *Node, crumbs []Crumb) err
 	data := playlistData{
 		pageData:     base,
 		Playlist:     node.Playlist,
-		JSPFHref:     "/" + node.Path + "/playlist.jspf.json",
+		JSPFHref:     nodeHref(node.Path) + "playlist.jspf.json",
 		JSPFDownload: path.Base(node.Path) + ".jspf.json",
 	}
 	if err := r.write(filepath.Join(dir, "index.html"), "playlist.html", data); err != nil {

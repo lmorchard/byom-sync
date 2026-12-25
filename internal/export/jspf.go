@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -219,7 +220,12 @@ func embedDataURL(imageFile string, opts map[string]string) (string, bool) {
 
 // joinURL joins a base URL and a relative path with exactly one slash.
 func joinURL(base, rel string) string {
-	return strings.TrimRight(base, "/") + "/" + strings.TrimLeft(rel, "/")
+	rel = strings.Trim(rel, "/")
+	segments := strings.Split(rel, "/")
+	for i := range segments {
+		segments[i] = url.PathEscape(segments[i])
+	}
+	return strings.TrimRight(base, "/") + "/" + strings.Join(segments, "/")
 }
 
 func ctypeForExt(ext string) string {

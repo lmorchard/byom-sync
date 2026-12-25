@@ -27,7 +27,7 @@ func toIndexNodes(children []*Node) []IndexNode {
 		n := IndexNode{
 			Name:     c.Name,
 			Title:    c.Title,
-			Path:     "/" + c.Path + "/",
+			Path:     nodeHref(c.Path),
 			IsDir:    c.IsDir,
 			Children: toIndexNodes(c.Children),
 		}

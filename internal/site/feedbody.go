@@ -34,7 +34,7 @@ func trackThumb(t playlist.Track, baseURL string) string {
 	if t.ImageFile == "" {
 		return ""
 	}
-	return strings.TrimRight(baseURL, "/") + "/" + strings.TrimLeft(t.ImageFile, "/")
+	return joinURL(baseURL, t.ImageFile)
 }
 
 // trackRow renders one <li> for a track: an optional thumbnail followed by
@@ -181,7 +181,7 @@ func coverEnclosure(p *playlist.Playlist, site SiteMeta, outDir string) *feeds.E
 		return nil
 	}
 	return &feeds.Enclosure{
-		Url:    strings.TrimRight(site.BaseURL, "/") + "/" + rel,
+		Url:    joinURL(site.BaseURL, rel),
 		Type:   ctype,
 		Length: strconv.FormatInt(fi.Size(), 10),
 	}

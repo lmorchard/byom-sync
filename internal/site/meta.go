@@ -16,14 +16,14 @@ import (
 // almost always the (mosaic or explicit) hero.
 func coverHref(p *playlist.Playlist) string {
 	if p.ImageFile != "" {
-		return "/" + p.ImageFile
+		return rootHref(p.ImageFile)
 	}
 	if p.Image != "" {
 		return p.Image
 	}
 	for _, t := range p.Tracks {
 		if t.ImageFile != "" {
-			return "/" + t.ImageFile
+			return rootHref(t.ImageFile)
 		}
 	}
 	for _, t := range p.Tracks {
@@ -137,8 +137,9 @@ func plainText(s string) string {
 // a trailing slash.
 func canonical(baseURL, urlPath string) string {
 	b := strings.TrimRight(baseURL, "/")
-	if urlPath == "" {
+	escaped := escapeURLPath(urlPath)
+	if escaped == "" {
 		return b + "/"
 	}
-	return b + "/" + strings.Trim(urlPath, "/") + "/"
+	return b + "/" + escaped + "/"
 }

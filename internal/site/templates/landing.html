@@ -22,7 +22,7 @@
 {{with dirsOf $children}}
 <ul class="tree-list">
 {{range .}}
-  <li class="dir"><a href="/{{.Path}}/">📁 {{.Title}}</a>{{template "treeList" .Children}}</li>
+  <li class="dir"><a href="/{{.URLPath}}/">📁 {{.Title}}</a>{{template "treeList" .Children}}</li>
 {{end}}
 </ul>
 {{end}}
@@ -40,7 +40,7 @@
      invalid HTML and would break the outer link. */}}
 {{define "playlistCard"}}
   <div class="playlist-card">
-    <a class="cover-link" href="/{{.Path}}/">{{with playlistCover .Playlist}}<img class="cover" src="{{.}}" alt="" loading="lazy">{{else}}<span class="cover placeholder"></span>{{end}}</a>
-    <span class="body"><a class="title" href="/{{.Path}}/">{{.Title}}</a><span class="meta">{{playlistMeta .Playlist}}</span>{{if .Playlist.Description}}<span class="blurb">{{inlineHTML .Playlist.Description}}</span>{{end}}</span>
+    <a class="cover-link" href="/{{.URLPath}}/">{{with playlistCover .Playlist}}<img class="cover" src="{{.}}" alt="" loading="lazy">{{else}}<span class="cover placeholder"></span>{{end}}</a>
+    <span class="body"><a class="title" href="/{{.URLPath}}/">{{.Title}}</a><span class="meta">{{playlistMeta .Playlist}}</span>{{if .Playlist.Description}}<span class="blurb">{{inlineHTML .Playlist.Description}}</span>{{end}}</span>
   </div>
 {{end}}
