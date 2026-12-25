@@ -98,7 +98,10 @@ func TestResolveUsesCacheHit(t *testing.T) {
 	p := &playlist.Playlist{Tracks: []playlist.Track{trackOf("A", "B", "T")}}
 	src := &fakeSource{}
 	q := Query{Artist: "A", Album: "B"}
-	cache := mapCache{q.CacheKey("fake"): {URL: "https://cached", Source: "fake", CheckedAt: time.Now()}}
+	cache := mapCache{q.CacheKey("fake"): {
+		URL: "https://cached", Source: "fake", CheckedAt: time.Now(),
+		MatcherVersion: rcache.CurrentPurchaseMatcherVersion,
+	}}
 
 	filled, _, err := Resolve(context.Background(), src, p, Options{Cache: cache})
 	if err != nil {
@@ -116,7 +119,9 @@ func TestResolveHonorsFreshMiss(t *testing.T) {
 	p := &playlist.Playlist{Tracks: []playlist.Track{trackOf("A", "B", "T")}}
 	src := &fakeSource{}
 	q := Query{Artist: "A", Album: "B"}
-	cache := mapCache{q.CacheKey("fake"): {CheckedAt: time.Now()}}
+	cache := mapCache{q.CacheKey("fake"): {
+		CheckedAt: time.Now(), MatcherVersion: rcache.CurrentPurchaseMatcherVersion,
+	}}
 
 	if _, _, err := Resolve(context.Background(), src, p, Options{Cache: cache, MissTTL: time.Hour}); err != nil {
 		t.Fatalf("Resolve: %v", err)
@@ -130,7 +135,10 @@ func TestResolveRetriesExpiredMiss(t *testing.T) {
 	p := &playlist.Playlist{Tracks: []playlist.Track{trackOf("A", "B", "T")}}
 	src := &fakeSource{}
 	q := Query{Artist: "A", Album: "B"}
-	cache := mapCache{q.CacheKey("fake"): {CheckedAt: time.Now().Add(-48 * time.Hour)}}
+	cache := mapCache{q.CacheKey("fake"): {
+		CheckedAt:      time.Now().Add(-48 * time.Hour),
+		MatcherVersion: rcache.CurrentPurchaseMatcherVersion,
+	}}
 
 	if _, _, err := Resolve(context.Background(), src, p, Options{Cache: cache, MissTTL: time.Hour}); err != nil {
 		t.Fatalf("Resolve: %v", err)
@@ -149,6 +157,42 @@ func TestResolveRecordsMiss(t *testing.T) {
 	e, ok := cache[Query{Artist: "A", Album: "Unknown"}.CacheKey("fake")]
 	if !ok || e.URL != "" {
 		t.Errorf("expected a negative cache entry, got %+v (ok=%v)", e, ok)
+	}
+	if e.MatcherVersion != rcache.CurrentPurchaseMatcherVersion {
+		t.Errorf("miss matcher_version = %d, want %d", e.MatcherVersion, rcache.CurrentPurchaseMatcherVersion)
+	}
+}
+
+// A row written under older acceptance rules must not satisfy a lookup. The
+// cached URL is the exact failure mode from #64: a bad match outliving the
+// identity check that would now reject it.
+func TestResolveIgnoresCacheFromOlderMatcher(t *testing.T) {
+	p := &playlist.Playlist{Tracks: []playlist.Track{trackOf("Rage Against the Machine", "Evil Empire", "Bulls on Parade")}}
+	q := Query{Artist: "Rage Against the Machine", Album: "Evil Empire"}
+	cache := mapCache{q.CacheKey("bandcamp"): {
+		URL:            "https://gageagainstthemachine.bandcamp.com/album/evil-empire",
+		Source:         "bandcamp",
+		CheckedAt:      time.Now(),
+		MatcherVersion: rcache.CurrentPurchaseMatcherVersion - 1,
+	}}
+	src := &fakeSource{
+		name:    "bandcamp",
+		byAlbum: map[string]string{"Evil Empire": "https://rageagainstthemachine.bandcamp.com/album/evil-empire"},
+	}
+
+	filled, _, err := Resolve(context.Background(), src, p, Options{Cache: cache})
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if src.calls != 1 {
+		t.Errorf("calls = %d, want 1 — an old-generation row must trigger a lookup", src.calls)
+	}
+	if filled != 1 || p.Tracks[0].PurchaseURL != "https://rageagainstthemachine.bandcamp.com/album/evil-empire" {
+		t.Errorf("filled=%d url=%q, want the fresh match", filled, p.Tracks[0].PurchaseURL)
+	}
+	got := cache[q.CacheKey("bandcamp")]
+	if got.MatcherVersion != rcache.CurrentPurchaseMatcherVersion {
+		t.Errorf("refreshed entry version = %d, want %d", got.MatcherVersion, rcache.CurrentPurchaseMatcherVersion)
 	}
 }
 
@@ -205,7 +249,10 @@ func TestResolveAlbumlessTracks(t *testing.T) {
 func TestResolveSourcesKeepIndependentCacheKeys(t *testing.T) {
 	q := Query{Artist: "A", Album: "B"}
 	// Tier 1 already looked and found nothing, recently.
-	cache := mapCache{q.CacheKey("tier1"): {Source: "tier1", CheckedAt: time.Now()}}
+	cache := mapCache{q.CacheKey("tier1"): {
+		Source: "tier1", CheckedAt: time.Now(),
+		MatcherVersion: rcache.CurrentPurchaseMatcherVersion,
+	}}
 
 	// Tier 1 re-runs: the fresh miss suppresses the lookup, as intended.
 	p1 := &playlist.Playlist{Tracks: []playlist.Track{trackOf("A", "B", "T")}}

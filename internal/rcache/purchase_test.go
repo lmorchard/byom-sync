@@ -1,9 +1,12 @@
 package rcache
 
 import (
+	"database/sql"
 	"path/filepath"
 	"testing"
 	"time"
+
+	_ "modernc.org/sqlite"
 )
 
 func openTestDB(t *testing.T) *DB {
@@ -20,10 +23,11 @@ func TestPurchaseRoundTrip(t *testing.T) {
 	db := openTestDB(t)
 	now := time.Now().UTC().Truncate(time.Second)
 	want := PurchaseEntry{
-		URL:       "https://amandapalmer.bandcamp.com/album/theatre-is-evil-2",
-		Source:    "bandcamp",
-		Score:     1.0,
-		CheckedAt: now,
+		URL:            "https://amandapalmer.bandcamp.com/album/theatre-is-evil-2",
+		Source:         "bandcamp",
+		Score:          1.0,
+		CheckedAt:      now,
+		MatcherVersion: CurrentPurchaseMatcherVersion,
 	}
 	if err := db.PutPurchase("bandcamp\tamanda palmer\ttheatre is evil", want); err != nil {
 		t.Fatalf("PutPurchase: %v", err)
@@ -35,8 +39,53 @@ func TestPurchaseRoundTrip(t *testing.T) {
 	if got.URL != want.URL || got.Source != want.Source || got.Score != want.Score {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
+	if got.MatcherVersion != CurrentPurchaseMatcherVersion {
+		t.Errorf("MatcherVersion = %d, want %d", got.MatcherVersion, CurrentPurchaseMatcherVersion)
+	}
 	if !got.CheckedAt.Equal(now) {
 		t.Errorf("CheckedAt = %v, want %v", got.CheckedAt, now)
+	}
+}
+
+// An existing database predates matcher_version. Opening it must add the column
+// and stamp the old rows with the current version, not discard them.
+func TestOpenAddsPurchaseMatcherVersionToOldDB(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("sql.Open: %v", err)
+	}
+	if _, err := raw.Exec(`
+CREATE TABLE purchase_cache (
+  key        TEXT PRIMARY KEY,
+  url        TEXT NOT NULL,
+  source     TEXT,
+  score      REAL,
+  checked_at TEXT NOT NULL
+)`); err != nil {
+		t.Fatalf("create old table: %v", err)
+	}
+	if _, err := raw.Exec(`INSERT INTO purchase_cache (key, url, source, score, checked_at)
+		VALUES (?, 'https://example.test/album', 'bandcamp', 1.0, ?)`,
+		"bandcamp\tartist\talbum", time.Now().UTC().Format(time.RFC3339)); err != nil {
+		t.Fatalf("insert old row: %v", err)
+	}
+	_ = raw.Close()
+
+	db, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	got, ok := db.GetPurchase("bandcamp\tartist\talbum")
+	if !ok {
+		t.Fatal("old row should survive migration")
+	}
+	if got.MatcherVersion != CurrentPurchaseMatcherVersion {
+		t.Errorf("migrated MatcherVersion = %d, want %d", got.MatcherVersion, CurrentPurchaseMatcherVersion)
+	}
+	if got.URL != "https://example.test/album" {
+		t.Errorf("old row URL = %q", got.URL)
 	}
 }
 

@@ -150,7 +150,11 @@ func Resolve(ctx context.Context, src Source, p *playlist.Playlist, opts Options
 		q := queries[key]
 
 		if opts.Cache != nil {
-			if e, ok := opts.Cache.GetPurchase(key); ok {
+			// A row carries the acceptance rules of whenever it was written.
+			// Ignore rows from an older matcher generation so a cached bad
+			// match cannot outlive the rule that admitted it.
+			if e, ok := opts.Cache.GetPurchase(key); ok &&
+				e.MatcherVersion == rcache.CurrentPurchaseMatcherVersion {
 				switch {
 				case e.URL != "":
 					apply(key, e.URL)
@@ -197,7 +201,10 @@ func Resolve(ctx context.Context, src Source, p *playlist.Playlist, opts Options
 		tier.errors = 0
 		if res.URL == "" {
 			if opts.Cache != nil {
-				_ = opts.Cache.PutPurchase(key, rcache.PurchaseEntry{Source: src.Name(), CheckedAt: now()})
+				_ = opts.Cache.PutPurchase(key, rcache.PurchaseEntry{
+					Source: src.Name(), CheckedAt: now(),
+					MatcherVersion: rcache.CurrentPurchaseMatcherVersion,
+				})
 			}
 			report(Event{Kind: KindMissed, Artist: q.Artist, Album: q.subject()})
 			continue
@@ -206,6 +213,7 @@ func Resolve(ctx context.Context, src Source, p *playlist.Playlist, opts Options
 		if opts.Cache != nil {
 			_ = opts.Cache.PutPurchase(key, rcache.PurchaseEntry{
 				URL: res.URL, Source: src.Name(), Score: res.Score, CheckedAt: now(),
+				MatcherVersion: rcache.CurrentPurchaseMatcherVersion,
 			})
 		}
 		report(Event{Kind: KindFilled, Artist: q.Artist, Album: q.subject(), URL: res.URL, Source: src.Name()})
